@@ -25,6 +25,9 @@ ap.add_argument("--n-train", type=int, default=2400)
 ap.add_argument("--n-val", type=int, default=300)
 ap.add_argument("--n-test", type=int, default=0, help="0 = 全部 test（約 325 支）")
 ap.add_argument("--seed", type=int, default=42)
+ap.add_argument("--shard", default="0/1", help="平行擷取：例如 0/3、1/3、2/3（只擷取圖，不寫 labels）")
+ap.add_argument("--no-zip", action="store_true", help="只擷取不打包（分段跑時用）")
+ap.add_argument("--zip-name", default=None, help="打包檔名（預設與 --out 相同）")
 args = ap.parse_args()
 
 out = Path(args.out); img_dir = out / "images"; img_dir.mkdir(parents=True, exist_ok=True)
@@ -39,6 +42,9 @@ for split, n in [("train", args.n_train), ("val", args.n_val), ("test", args.n_t
     parts.append(s if n == 0 or n >= len(s) else s.sample(n, random_state=args.seed))
 sel = pd.concat(parts)
 print("抽樣：", sel.split.value_counts().to_dict())
+k, n = map(int, args.shard.split("/"))
+if n > 1:
+    sel = sel.iloc[k::n]
 
 rows, failed = [], []
 for vid, r in tqdm(sel.iterrows(), total=len(sel)):
@@ -66,9 +72,13 @@ for vid, r in tqdm(sel.iterrows(), total=len(sel)):
         row[f"{k}_y"] = r[f"{k}_y"] * scale
     rows.append(row)
 
+if n > 1:
+    print(f"分片 {k}/{n} 完成 {len(rows)} 張，失敗 {len(failed)}"); raise SystemExit
 lab = pd.DataFrame(rows)
 lab.to_csv(out / "labels.csv", index=False)
 print(f"完成 {len(lab)} 張，失敗 {len(failed)} 支：{failed[:10]}")
 print(lab.split.value_counts().to_dict())
-shutil.make_archive(str(out), "zip", root_dir=out.parent, base_dir=out.name)
-print("已打包：", str(out) + ".zip")
+if not args.no_zip:
+    zname = str(out.parent / args.zip_name) if args.zip_name else str(out)
+    shutil.make_archive(zname, "zip", root_dir=out.parent, base_dir=out.name)
+    print("已打包：", zname + ".zip")

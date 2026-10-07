@@ -15,3 +15,19 @@
 - 損失：空間 softmax 交叉熵（目標為以標註點為中心、σ=2 px 的高斯分布）
   - 一開始用加權 MSE，過擬合測試時 loss 卡住、模型輸出全 0（heatmap collapse）→ 改為 softmax 交叉熵後，32 張圖可學到 0.4 mm
 - 本機 CPU 小規模驗證（480 張訓練、無預訓練、2 輪）：val MAE IVSd 2.6 / LVIDd 3.7 / LVPWd 1.6 mm
+
+## 第一版模型結果（v1，2,400 張訓練，ResNet18 U-Net，40 輪，最佳在第 17 輪）
+| 量測 | MAE (mm) | R² | 原論文 MAE (mm) |
+| --- | --- | --- | --- |
+| IVSd | 1.75 | 0.56 | 1.4 |
+| LVIDd | 2.84 | 0.69 | 2.4 |
+| LVPWd | 1.74 | 0.28 | 1.2 |
+
+- 肥厚判斷（≥ 1.1 cm）：準確率 82.2%、敏感度 86.8%、特異度 73.5%（test 325 張）
+- 觀察：最佳在第 17 輪之後 val 不再進步 → 資料量是瓶頸；R² 偏低因厚度範圍窄、且 256 px 下 1 px ≈ 1 mm
+
+# 第 4 週：資料量實驗（v2）
+- 擷取全部可用訓練資料：train 9,756 張（v1 的 4 倍），val 300、test 325 **與 v1 完全相同** → 可公平比較
+- 打包：`data/echolvh_256_full.zip`（137 MB）；v1 的標註備份在 `data/labels_v1_2400.csv`
+- 擷取程式新增 `--shard k/n` 平行擷取與 `--no-zip`
+- 筆記本：`ZIP_NAME='echolvh_256_full.zip'`、`RUN_NAME='v2_full'`、`EPOCHS=25`，模型存在 `checkpoints/v2_full/`
