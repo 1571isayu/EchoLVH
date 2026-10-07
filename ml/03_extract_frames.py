@@ -7,6 +7,7 @@
 可中斷重跑：已存在的圖片會跳過。
 """
 import argparse
+import os
 import shutil
 from pathlib import Path
 
@@ -43,7 +44,7 @@ rows, failed = [], []
 for vid, r in tqdm(sel.iterrows(), total=len(sel)):
     path = img_dir / f"{vid}.png"
     img = None
-    if path.exists():
+    if path.exists() and path.stat().st_size > 0:
         h, w = int(r.Height), int(r.Width)
     else:
         img = read_frame(zf, videos[vid], int(r.frame))
@@ -54,7 +55,9 @@ for vid, r in tqdm(sel.iterrows(), total=len(sel)):
     if img is not None:
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         sq = cv2.copyMakeBorder(g, 0, side - h, 0, side - w, cv2.BORDER_CONSTANT, value=0)
-        cv2.imwrite(str(path), cv2.resize(sq, (args.size, args.size), interpolation=cv2.INTER_AREA))
+        tmp = path.with_suffix(".tmp.png")   # 先寫暫存檔，寫完才改名：中斷也不會留下壞檔
+        cv2.imwrite(str(tmp), cv2.resize(sq, (args.size, args.size), interpolation=cv2.INTER_AREA))
+        os.replace(tmp, path)
     row = {"id": vid, "split": r.split, "orig_w": w, "orig_h": h, "scale": scale,
            "IVSd": r.IVSd, "LVIDd": r.LVIDd, "LVPWd": r.LVPWd,
            "cm_per_px_256": r.cm_per_px / scale}
