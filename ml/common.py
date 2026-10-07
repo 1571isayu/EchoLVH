@@ -71,3 +71,12 @@ def read_frame(zf, zip_path, frame_idx):
     finally:
         os.remove(tmp)
     return img if ok else None
+
+
+def imwrite(path, img, params=None):
+    """支援中文路徑的存圖（cv2.imwrite 在 Windows 寫不了含中文的路徑）"""
+    ext = os.path.splitext(str(path))[1] or ".png"
+    ok, buf = cv2.imencode(ext, img, params or [])
+    if ok:
+        buf.tofile(str(path))
+    return ok

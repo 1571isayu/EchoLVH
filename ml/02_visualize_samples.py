@@ -5,7 +5,7 @@ from pathlib import Path
 import cv2
 import pandas as pd
 
-from common import KEYPOINT_NAMES, avi_index, diastolic_table, load_measurements, open_zip, read_frame
+from common import KEYPOINT_NAMES, avi_index, diastolic_table, load_measurements, open_zip, read_frame, imwrite
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--zip", default="../EchoNet-LVH.zip")
@@ -38,7 +38,7 @@ for vid, r in sample.iterrows():
     lvh = "LVH?" if max(r.IVSd, r.LVPWd) >= 1.1 else "normal"
     cv2.putText(img, f"{vid}  frame {int(r.frame)}  {r.split}  {lvh}", (12, 28),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-    cv2.imwrite(str(out / f"{vid}.png"), img)
+    imwrite(str(out / f"{vid}.png"), img)
     tiles.append(cv2.resize(img, (512, 384)))
     print("OK", vid, f"IVSd={r.IVSd:.2f} LVIDd={r.LVIDd:.2f} LVPWd={r.LVPWd:.2f}")
 
@@ -47,5 +47,5 @@ if tiles:
     while len(tiles) % 5:
         tiles.append(tiles[0] * 0)
     rows = [cv2.hconcat(tiles[i:i + 5]) for i in range(0, len(tiles), 5)]
-    cv2.imwrite(str(out.parent / "samples_overview.jpg"), cv2.vconcat(rows), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    imwrite(str(out.parent / "samples_overview.jpg"), cv2.vconcat(rows), [cv2.IMWRITE_JPEG_QUALITY, 85])
     print("總覽圖：", out.parent / "samples_overview.jpg")

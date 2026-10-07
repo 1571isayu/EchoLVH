@@ -15,7 +15,7 @@ import cv2
 import pandas as pd
 from tqdm import tqdm
 
-from common import KEYPOINT_NAMES, avi_index, diastolic_table, load_measurements, open_zip, read_frame
+from common import KEYPOINT_NAMES, avi_index, diastolic_table, load_measurements, open_zip, read_frame, imwrite
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--zip", default="../EchoNet-LVH.zip")
@@ -62,7 +62,7 @@ for vid, r in tqdm(sel.iterrows(), total=len(sel)):
         g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         sq = cv2.copyMakeBorder(g, 0, side - h, 0, side - w, cv2.BORDER_CONSTANT, value=0)
         tmp = path.with_suffix(".tmp.png")   # 先寫暫存檔，寫完才改名：中斷也不會留下壞檔
-        cv2.imwrite(str(tmp), cv2.resize(sq, (args.size, args.size), interpolation=cv2.INTER_AREA))
+        imwrite(str(tmp), cv2.resize(sq, (args.size, args.size), interpolation=cv2.INTER_AREA))
         os.replace(tmp, path)
     row = {"id": vid, "split": r.split, "orig_w": w, "orig_h": h, "scale": scale,
            "IVSd": r.IVSd, "LVIDd": r.LVIDd, "LVPWd": r.LVPWd,

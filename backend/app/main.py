@@ -23,6 +23,12 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 model = KeypointModel()
 
+
+def imread_gray(path):
+    """支援中文路徑的讀圖（cv2.imread 在 Windows 讀不了含中文的路徑）"""
+    data = np.fromfile(str(path), dtype=np.uint8)
+    return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
+
 samples = pd.DataFrame()
 if (config.SAMPLES_DIR / "labels.csv").exists():
     lab = pd.read_csv(config.SAMPLES_DIR / "labels.csv")
@@ -89,7 +95,9 @@ async def analyze(file: UploadFile | None = File(None, description="超音波圖
         if sample_id not in samples.index:
             raise HTTPException(404, "找不到這張範例圖")
         r = samples.loc[sample_id]
-        img = cv2.imread(str(config.SAMPLES_DIR / "images" / f"{sample_id}.png"), cv2.IMREAD_GRAYSCALE)
+        img = imread_gray(config.SAMPLES_DIR / "images" / f"{sample_id}.png")
+        if img is None:
+            raise HTTPException(500, "範例圖讀取失敗")
         res = _analyze(img, float(r.cm_per_px_256), "dataset")
         gt = {k: round(float(r[k]), 2) for k in ("IVSd", "LVIDd", "LVPWd")}
     elif file is not None:
@@ -97,7 +105,7 @@ async def analyze(file: UploadFile | None = File(None, description="超音波圖
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_GRAYSCALE)
         if img is None:
             raise HTTPException(400, "無法讀取圖片，請上傳 PNG 或 JPG")
-        res = _analyze(img, cm_per_px, "user")
+        res = _analyze(img, cm_per_px if cm_per_px and cm_per_px > 0 else None, "user")
     else:
         raise HTTPException(400, "請上傳圖片或提供 sample_id")
     res["ground_truth_cm"] = gt
