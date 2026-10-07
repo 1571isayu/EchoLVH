@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from . import config, measure, report
 from .model import KeypointModel
@@ -27,6 +27,11 @@ samples = pd.DataFrame()
 if (config.SAMPLES_DIR / "labels.csv").exists():
     lab = pd.read_csv(config.SAMPLES_DIR / "labels.csv")
     samples = lab[lab.split == "test"].set_index("id")
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/docs")
 
 
 @app.get("/health")
