@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 import pandas as pd
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
@@ -110,7 +111,7 @@ async def analyze(file: UploadFile | None = File(None, description="超音波圖
         raise HTTPException(400, "請上傳圖片或提供 sample_id")
     res["ground_truth_cm"] = gt
     if with_report:
-        res["report"] = report.generate_report(res)
+        res["report"] = await run_in_threadpool(report.generate_report, res)   # 等 Gemini 時不卡住整個後端
     return res
 
 
@@ -135,10 +136,10 @@ def chat(question: str = Body(..., embed=True), result: dict | None = Body(None,
     ctx = json.dumps({k: result[k] for k in ("measurements_cm", "rwt", "lvh_suspected") if result and k in result},
                      ensure_ascii=False)
     try:
-        client = genai.Client(api_key=config.GEMINI_API_KEY)
-        resp = client.models.generate_content(
-            model=config.GEMINI_MODEL, contents=f"量測結果：{ctx}\n問題：{question}",
-            config=types.GenerateContentConfig(system_instruction=sys, temperature=0.4))
+        client = genai.Client(api_key=config.GEMINI_API_KEY,
+                              http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
+        resp = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
+                                  report.gemini_config(types, system_instruction=sys, temperature=0.4))
         return {"answer": resp.text, "source": "gemini"}
     except Exception as e:
         return {"answer": "AI 暫時無法回應，請稍後再試。", "source": "error", "error": f"{type(e).__name__}"}

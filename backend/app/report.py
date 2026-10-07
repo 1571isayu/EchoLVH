@@ -31,6 +31,27 @@ EXAMPLE_OUT = {
              "RWT 0.51 是牆厚度和腔室大小的比例，數值偏高。這只是 AI 的初步量測，請以醫師的判斷為準。"
              "本結果由 AI 自動產生，僅供學習參考，非醫療診斷。"}
 
+def gemini_config(types, **kw):
+    """關掉自動函式呼叫（AFC，會印警告）與「思考」（會變很慢）；短報告不需要。"""
+    kw["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
+    try:
+        kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
+    except Exception:
+        pass
+    return types.GenerateContentConfig(**kw)
+
+
+def call_gemini(client, types, contents, cfg):
+    """呼叫 Gemini；若此模型不支援關閉思考，改用預設設定再試一次。"""
+    try:
+        return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
+    except Exception as e:
+        if "thinking" in str(e).lower() and cfg.thinking_config is not None:
+            cfg.thinking_config = None
+            return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
+        raise
+
+
 NUM_RE = re.compile(r"\d+\.\d+")
 
 
@@ -87,16 +108,17 @@ def generate_report(result: dict) -> dict:
         try:
             from google import genai
             from google.genai import types
-            client = genai.Client(api_key=config.GEMINI_API_KEY)
+            client = genai.Client(api_key=config.GEMINI_API_KEY,
+                                  http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
             contents = [
                 types.Content(role="user", parts=[types.Part(text=json.dumps(EXAMPLE_IN, ensure_ascii=False))]),
                 types.Content(role="model", parts=[types.Part(text=json.dumps(EXAMPLE_OUT, ensure_ascii=False))]),
                 types.Content(role="user", parts=[types.Part(text=json.dumps(payload, ensure_ascii=False))]),
             ]
-            cfg = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.3,
-                                              response_mime_type="application/json")
+            cfg = gemini_config(types, system_instruction=SYSTEM_PROMPT, temperature=0.3,
+                                response_mime_type="application/json")
             for attempt in range(2):
-                resp = client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
+                resp = call_gemini(client, types, contents, cfg)
                 out = json.loads(resp.text)
                 bad = check_numbers(out.get("professional", "") + out.get("plain", ""), payload)
                 if not bad:
