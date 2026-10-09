@@ -100,6 +100,8 @@ async def analyze(file: UploadFile | None = File(None, description="超音波圖
         if img is None:
             raise HTTPException(500, "範例圖讀取失敗")
         res = _analyze(img, float(r.cm_per_px_256), "dataset")
+        # 範例圖下方是補成正方形的黑邊；告訴 App 實際影像範圍，顯示時可裁掉
+        res["content_size"] = {"width": int(round(r.orig_w * r.scale)), "height": int(round(r.orig_h * r.scale))}
         gt = {k: round(float(r[k]), 2) for k in ("IVSd", "LVIDd", "LVPWd")}
     elif file is not None:
         data = await file.read()
