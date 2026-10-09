@@ -10,10 +10,14 @@ load_dotenv(BACKEND_DIR / ".env")
 
 # 訓練好的模型（從 Google Drive 的 EchoLVH/checkpoints/ 下載）
 MODEL_PATH = Path(os.getenv("MODEL_PATH", PROJECT_DIR / "checkpoints" / "best.pt"))
-# 範例圖（test set，已知比例尺與醫師量測值）
-SAMPLES_DIR = Path(os.getenv("SAMPLES_DIR", PROJECT_DIR / "data" / "echolvh_256"))
+# 範例圖（test set，已知比例尺與醫師量測值）。不設定時自動用與模型解析度相同的資料夾（data/echolvh_256 或 echolvh_384）
+SAMPLES_DIR_ENV = os.getenv("SAMPLES_DIR")
+DATA_DIR = PROJECT_DIR / "data"
 
-IMG_SIZE = 256
+# TTA：推論時把圖平移/縮放 7 次再取中位數，較準但較慢（CPU 約 0.3–1 秒）。設成 0 可關閉
+USE_TTA = os.getenv("USE_TTA", "1") == "1"
+
+IMG_SIZE = 256   # 舊版 best.pt 沒有存解析度時的預設值
 KEYPOINTS = ["lvpw_outer", "lvpw_lvid", "lvid_ivs", "ivs_outer"]   # 由下往上
 SEGMENTS = [("LVPWd", 0, 1), ("LVIDd", 1, 2), ("IVSd", 2, 3)]
 

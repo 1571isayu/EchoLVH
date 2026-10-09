@@ -6,6 +6,7 @@ API 文件（自動產生，可直接在網頁上測試）：http://localhost:80
 """
 import json
 import time
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -30,6 +31,13 @@ def imread_gray(path):
     data = np.fromfile(str(path), dtype=np.uint8)
     return cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
 
+# 範例圖資料夾：與模型解析度一致（384 的模型配 384 的範例圖，才不會先縮小又放大）
+if config.SAMPLES_DIR_ENV:
+    config.SAMPLES_DIR = Path(config.SAMPLES_DIR_ENV)
+else:
+    want = config.DATA_DIR / f"echolvh_{model.img}"
+    config.SAMPLES_DIR = want if (want / "labels.csv").exists() else config.DATA_DIR / "echolvh_256"
+
 samples = pd.DataFrame()
 if (config.SAMPLES_DIR / "labels.csv").exists():
     lab = pd.read_csv(config.SAMPLES_DIR / "labels.csv")
@@ -44,7 +52,8 @@ def root():
 @app.get("/health")
 def health():
     return {"status": "ok", "model_loaded": model.loaded, "model_path": str(config.MODEL_PATH),
-            "model_info": model.info, "device": model.device, "gemini_configured": bool(config.GEMINI_API_KEY),
+            "model_info": model.info, "device": model.device, "tta": config.USE_TTA,
+            "samples_dir": str(config.SAMPLES_DIR), "gemini_configured": bool(config.GEMINI_API_KEY),
             "gemini_model": config.GEMINI_MODEL, "n_samples": len(samples)}
 
 

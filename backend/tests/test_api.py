@@ -77,3 +77,34 @@ def test_preprocess_matches_training():
     # 前處理需與訓練時一致：800×600 → 補成 800×800 → 256，倍率 0.32
     x, scale = main.model.preprocess(np.zeros((600, 800), np.uint8))
     assert x.shape == (3, 256, 256) and abs(scale - 0.32) < 1e-9
+
+
+def test_loads_384_resnet34_from_checkpoint(tmp_path):
+    """v3b/v3c：解析度與骨幹要從 best.pt 自動讀取"""
+    import segmentation_models_pytorch as smp
+    from app.model import KeypointModel
+    net = smp.Unet("resnet34", encoder_weights=None, in_channels=3, classes=4)
+    p = tmp_path / "best.pt"
+    torch.save({"model": net.state_dict(), "epoch": 3, "config": {"img": 384, "encoder": "resnet34", "run": "v3c"}}, p)
+    m = KeypointModel(p)
+    assert m.loaded and m.img == 384 and m.encoder == "resnet34"
+    x, scale = m.preprocess(np.zeros((768, 1024), np.uint8))
+    assert x.shape == (3, 384, 384) and abs(scale - 0.375) < 1e-9
+    img = (np.random.rand(600, 800) * 255).astype(np.uint8)
+    a, b = m.predict(img, tta=False), m.predict(img, tta=True)
+    assert a.points.shape == b.points.shape == (4, 2)
+    assert (a.points >= -1).all() and (a.points[:, 0] <= 801).all()
+
+
+def test_tta_unwarp_roundtrip():
+    """TTA 的座標轉換：平移/縮放後再轉回來，要回到原位置"""
+    from app.model import TTA, decode, unwarp_pts, warp
+    for H in (256, 384):
+        ys, xs = torch.meshgrid(torch.arange(H).float(), torch.arange(H).float(), indexing="ij")
+        px, py = 0.4 * H, 0.6 * H
+        img = torch.exp(-((xs - px) ** 2 + (ys - py) ** 2) / 8)[None, None]
+        for dx, dy, s in TTA:
+            w = warp(img, dx, dy, s)[0, 0]
+            p = decode((w / w.sum())[None, None])
+            back = unwarp_pts(p, dx, dy, s, H, H)[0, 0]
+            assert ((back[0] - px) ** 2 + (back[1] - py) ** 2).sqrt() < 0.5
