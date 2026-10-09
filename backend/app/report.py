@@ -42,15 +42,29 @@ def gemini_config(types, **kw):
 
 
 def call_gemini(client, types, contents, cfg):
-    """呼叫 Gemini；若此模型不支援關閉思考，改用預設設定再試一次。"""
-    try:
-        return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
-    except Exception as e:
-        if "thinking" in str(e).lower() and cfg.thinking_config is not None:
-            cfg.thinking_config = None
-            return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=cfg)
-        raise
+    """呼叫 Gemini。遇到 400（參數不被此模型接受）時，逐步拿掉可能有問題的設定再試：
+    1) 關閉思考的設定  2) JSON 輸出模式。回傳 (response, 實際用到的相容模式)"""
+    attempts = [("full", lambda c: c)]
+    if cfg.thinking_config is not None:
+        attempts.append(("no_thinking_cfg", lambda c: c.model_copy(update={"thinking_config": None})))
+    attempts.append(("plain", lambda c: c.model_copy(update={"thinking_config": None, "response_mime_type": None})))
+    last = None
+    for name, fix in attempts:
+        try:
+            return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=fix(cfg)), name
+        except Exception as e:
+            last = e
+            if "400" not in str(e) and "INVALID_ARGUMENT" not in str(e):
+                raise          # 不是參數問題（例如金鑰、網路、額度）→ 直接往外丟
+    raise last
 
+
+def parse_json(text):
+    """解析模型回的 JSON（容忍 ```json 包起來的情況）"""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1].rsplit("```", 1)[0]
+    return json.loads(t[t.find("{"):t.rfind("}") + 1])
 
 NUM_RE = re.compile(r"\d+\.\d+")
 
@@ -118,11 +132,11 @@ def generate_report(result: dict) -> dict:
             cfg = gemini_config(types, system_instruction=SYSTEM_PROMPT, temperature=0.3,
                                 response_mime_type="application/json")
             for attempt in range(2):
-                resp = call_gemini(client, types, contents, cfg)
-                out = json.loads(resp.text)
+                resp, mode = call_gemini(client, types, contents, cfg)
+                out = parse_json(resp.text)
                 bad = check_numbers(out.get("professional", "") + out.get("plain", ""), payload)
                 if not bad:
-                    return {**out, "source": "gemini", "model": config.GEMINI_MODEL, "attempts": attempt + 1,
+                    return {**out, "source": "gemini", "model": config.GEMINI_MODEL, "attempts": attempt + 1, "compat_mode": mode,
                             "seconds": round(time.time() - t0, 2), "number_check": "pass"}
             fallback_reason = f"數字檢查未通過：{bad}"
         except Exception as e:   # 斷網、額度用完、金鑰錯誤…

@@ -138,8 +138,32 @@ def chat(question: str = Body(..., embed=True), result: dict | None = Body(None,
     try:
         client = genai.Client(api_key=config.GEMINI_API_KEY,
                               http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
-        resp = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
+        resp, _ = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
                                   report.gemini_config(types, system_instruction=sys, temperature=0.4))
         return {"answer": resp.text, "source": "gemini"}
     except Exception as e:
         return {"answer": "AI 暫時無法回應，請稍後再試。", "source": "error", "error": f"{type(e).__name__}"}
+
+
+@app.get("/gemini/test")
+def gemini_test():
+    """Gemini 診斷：用最簡單的方式呼叫一次，並列出這把金鑰可用的 Flash 模型。"""
+    if not config.GEMINI_API_KEY:
+        return {"ok": False, "step": "key", "error": "未設定 GEMINI_API_KEY（backend/.env）"}
+    key = config.GEMINI_API_KEY
+    info = {"model": config.GEMINI_MODEL, "key_prefix": key[:4] + "…", "key_length": len(key)}
+    from google import genai
+    from google.genai import types
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
+    try:
+        names = [m.name.replace("models/", "") for m in client.models.list()]
+        info["available_flash_models"] = sorted(n for n in names if "flash" in n)[:30]
+        info["model_in_list"] = config.GEMINI_MODEL in names
+    except Exception as e:
+        info["list_error"] = f"{type(e).__name__}: {e}"[:300]
+    try:
+        t0 = time.time()
+        r = client.models.generate_content(model=config.GEMINI_MODEL, contents="用一句繁體中文打招呼")
+        return {"ok": True, **info, "reply": r.text, "seconds": round(time.time() - t0, 2)}
+    except Exception as e:
+        return {"ok": False, "step": "generate", **info, "error": f"{type(e).__name__}: {e}"[:500]}
