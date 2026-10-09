@@ -30,4 +30,5 @@ DEFAULT_CM_PER_PX_AT_1024 = float(os.getenv("DEFAULT_CM_PER_PX_AT_1024", "0.0255
 # 生成式 AI
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 最快、免費額度；想要更好的文筆可改 gemini-3.8-flash
-GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "20"))          # 超過就改用模板，不會卡住
+GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "20"))
+GEMINI_DISABLE_THINKING = os.getenv("GEMINI_DISABLE_THINKING", "0") == "1"   # 只有支援的模型才開          # 超過就改用模板，不會卡住

@@ -15,10 +15,11 @@ SYSTEM_PROMPT = """你是心臟超音波報告助理，協助把「AI 量測結�
 2. 判讀結論必須與 JSON 的 lvh_suspected、thick_walls、rwt_increased 一致。
 3. 若 scale_source 為 "estimated"，要說明比例尺為估計值、公分數值僅供參考（RWT 是比值，不受影響）。
 4. 若 low_confidence 為 true，要提醒影像可能不是胸骨旁長軸切面或品質不佳。
-5. 不做疾病診斷、不推測病因、不給治療建議；結尾固定加上：「本結果由 AI 自動產生，僅供學習參考，非醫療診斷。」
+5. 1.1 cm 與 0.42 是「本系統設定的門檻」，不是醫學標準或正常範圍；請寫「超過本系統設定的門檻」，不要寫「超過標準」「高於正常範圍」。
+6. 不做疾病診斷、不推測病因、不給治療建議；結尾固定加上：「本結果由 AI 自動產生，僅供學習參考，非醫療診斷。」
 輸出 JSON：{"professional": "...", "plain": "..."}
 - professional：給醫療人員的簡短報告，3–5 句，使用 IVSd、LVIDd、LVPWd、RWT 等術語。
-- plain：給一般民眾的白話說明，4–6 句，解釋每個名詞是什麼（例如心室中隔是左右心室之間的牆）。"""
+- plain：給一般民眾的白話說明，4–6 句，解釋每個名詞是什麼（例如心室中隔是左右心室之間的牆；RWT 是「牆的厚度和心室腔大小的比例」，數值偏高代表牆相對於腔室比較厚）。"""
 
 EXAMPLE_IN = {"measurements_cm": {"LVPWd": 1.18, "LVIDd": 4.6, "IVSd": 1.25}, "rwt": 0.51,
               "lvh_suspected": True, "thick_walls": ["IVSd", "LVPWd"], "rwt_increased": True,
@@ -34,10 +35,8 @@ EXAMPLE_OUT = {
 def gemini_config(types, **kw):
     """關掉自動函式呼叫（AFC，會印警告）與「思考」（會變很慢）；短報告不需要。"""
     kw["automatic_function_calling"] = types.AutomaticFunctionCallingConfig(disable=True)
-    try:
+    if config.GEMINI_DISABLE_THINKING:   # gemini-3.5-flash-lite 不接受此參數（會回 400），預設關閉
         kw["thinking_config"] = types.ThinkingConfig(thinking_budget=0)
-    except Exception:
-        pass
     return types.GenerateContentConfig(**kw)
 
 
