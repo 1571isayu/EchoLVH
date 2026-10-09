@@ -40,21 +40,36 @@ def gemini_config(types, **kw):
     return types.GenerateContentConfig(**kw)
 
 
+BUSY_CODES = ("503", "504", "429", "UNAVAILABLE", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED", "timed out", "Timeout")
+
+
 def call_gemini(client, types, contents, cfg):
-    """呼叫 Gemini。遇到 400（參數不被此模型接受）時，逐步拿掉可能有問題的設定再試：
-    1) 關閉思考的設定  2) JSON 輸出模式。回傳 (response, 實際用到的相容模式)"""
-    attempts = [("full", lambda c: c)]
+    """呼叫 Gemini，回傳 (response, 相容模式, 實際使用的模型)。
+    - 遇到 400（參數不被接受）：逐步拿掉可能有問題的設定再試
+    - 遇到 503/504/429（Google 伺服器忙碌、逾時、額度）：換下一個備用模型
+    - 整體超過 GEMINI_TOTAL_BUDGET_S 秒就放棄（改用模板）"""
+    import time as _t
+    t_end = _t.time() + config.GEMINI_TOTAL_BUDGET_S
+    modes = [("full", lambda c: c)]
     if cfg.thinking_config is not None:
-        attempts.append(("no_thinking_cfg", lambda c: c.model_copy(update={"thinking_config": None})))
-    attempts.append(("plain", lambda c: c.model_copy(update={"thinking_config": None, "response_mime_type": None})))
+        modes.append(("no_thinking_cfg", lambda c: c.model_copy(update={"thinking_config": None})))
+    modes.append(("plain", lambda c: c.model_copy(update={"thinking_config": None, "response_mime_type": None})))
     last = None
-    for name, fix in attempts:
-        try:
-            return client.models.generate_content(model=config.GEMINI_MODEL, contents=contents, config=fix(cfg)), name
-        except Exception as e:
-            last = e
-            if "400" not in str(e) and "INVALID_ARGUMENT" not in str(e):
-                raise          # 不是參數問題（例如金鑰、網路、額度）→ 直接往外丟
+    for model in [config.GEMINI_MODEL] + config.GEMINI_FALLBACK_MODELS:
+        for name, fix in modes:
+            if _t.time() > t_end:
+                raise last or TimeoutError("Gemini 總等待時間超過上限")
+            try:
+                return client.models.generate_content(model=model, contents=contents, config=fix(cfg)), name, model
+            except Exception as e:
+                last = e
+                msg = str(e)
+                if "API_KEY" in msg or "PERMISSION_DENIED" in msg or "401" in msg or "403" in msg:
+                    raise          # 金鑰問題 → 換模型也沒用，直接改用模板
+                if any(c in msg for c in BUSY_CODES):
+                    break          # 伺服器忙 → 換下一個模型
+                if "400" not in msg and "INVALID_ARGUMENT" not in msg:
+                    raise          # 金鑰、網路等其他問題 → 直接往外丟
     raise last
 
 
@@ -131,11 +146,11 @@ def generate_report(result: dict) -> dict:
             cfg = gemini_config(types, system_instruction=SYSTEM_PROMPT, temperature=0.3,
                                 response_mime_type="application/json")
             for attempt in range(2):
-                resp, mode = call_gemini(client, types, contents, cfg)
+                resp, mode, used_model = call_gemini(client, types, contents, cfg)
                 out = parse_json(resp.text)
                 bad = check_numbers(out.get("professional", "") + out.get("plain", ""), payload)
                 if not bad:
-                    return {**out, "source": "gemini", "model": config.GEMINI_MODEL, "attempts": attempt + 1, "compat_mode": mode,
+                    return {**out, "source": "gemini", "model": used_model, "attempts": attempt + 1, "compat_mode": mode,
                             "seconds": round(time.time() - t0, 2), "number_check": "pass"}
             fallback_reason = f"數字檢查未通過：{bad}"
         except Exception as e:   # 斷網、額度用完、金鑰錯誤…

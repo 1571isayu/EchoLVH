@@ -30,5 +30,9 @@ DEFAULT_CM_PER_PX_AT_1024 = float(os.getenv("DEFAULT_CM_PER_PX_AT_1024", "0.0255
 # 生成式 AI
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")   # 最快、免費額度；想要更好的文筆可改 gemini-3.8-flash
-GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "20"))
-GEMINI_DISABLE_THINKING = os.getenv("GEMINI_DISABLE_THINKING", "0") == "1"   # 只有支援的模型才開          # 超過就改用模板，不會卡住
+GEMINI_TIMEOUT_S = int(os.getenv("GEMINI_TIMEOUT_S", "12"))          # 單次呼叫上限（秒）
+GEMINI_TOTAL_BUDGET_S = int(os.getenv("GEMINI_TOTAL_BUDGET_S", "30"))  # 含換模型重試的總上限，超過改用模板
+GEMINI_DISABLE_THINKING = os.getenv("GEMINI_DISABLE_THINKING", "0") == "1"   # 只有支援的模型才開
+# 主模型忙碌（503/504）時依序改用的備用模型
+GEMINI_FALLBACK_MODELS = [m.strip() for m in os.getenv(
+    "GEMINI_FALLBACK_MODELS", "gemini-3.1-flash-lite,gemini-2.5-flash-lite").split(",") if m.strip()]

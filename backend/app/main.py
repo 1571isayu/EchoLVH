@@ -140,7 +140,7 @@ def chat(question: str = Body(..., embed=True), result: dict | None = Body(None,
     try:
         client = genai.Client(api_key=config.GEMINI_API_KEY,
                               http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
-        resp, _ = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
+        resp, *_ = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
                                   report.gemini_config(types, system_instruction=sys, temperature=0.4))
         return {"answer": resp.text, "source": "gemini"}
     except Exception as e:
