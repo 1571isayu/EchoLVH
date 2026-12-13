@@ -6,12 +6,6 @@
 
 > ⚠️ **本專案為課程研究用途，不是醫療診斷工具。** 所有結果僅供學習參考，不可取代醫師判讀。
 
-![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
-![PyTorch](https://img.shields.io/badge/PyTorch-U--Net-EE4C2C?logo=pytorch&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688?logo=fastapi&logoColor=white)
-![Expo](https://img.shields.io/badge/Expo-React%20Native-000020?logo=expo&logoColor=white)
-![Gemini](https://img.shields.io/badge/Gemini-API-4285F4?logo=googlegemini&logoColor=white)
-
 TAICA 生成式 AI 課程期末專題｜國立臺北教育大學 數位科技設計學系 游苡婕
 
 ---
@@ -24,13 +18,17 @@ TAICA 生成式 AI 課程期末專題｜國立臺北教育大學 數位科技設
 - [系統架構](#系統架構)
 - [使用技術](#使用技術)
 - [快速開始](#快速開始)
+- [環境變數](#環境變數)
+- [重新訓練模型（選做）](#重新訓練模型選做)
 - [資料夾結構](#資料夾結構)
 - [API](#api)
 - [模型說明](#模型說明)
 - [生成式 AI 的設計](#生成式-ai-的設計)
 - [已知限制](#已知限制)
+- [未來規劃](#未來規劃)
 - [資料集與授權](#資料集與授權)
 - [參考資料](#參考資料)
+- [作者與致謝](#作者與致謝)
 
 ---
 
@@ -39,6 +37,8 @@ TAICA 生成式 AI 課程期末專題｜國立臺北教育大學 數位科技設
 - 左心室肥厚常由高血壓、主動脈狹窄等疾病造成，是心血管風險的重要指標。
 - 心臟超音波的心壁厚度需要醫師手動點選量測，耗時，而且不同人量會有誤差。
 - 量測報告充滿專業術語（IVSd、LVPWd、RWT），一般人看不懂。
+
+本專案用**影像 AI** 自動量測，再用**生成式 AI** 把數字翻譯成看得懂的報告。
 
 ## 功能
 
@@ -78,23 +78,24 @@ LVIDd 優於原論文、LVPWd 與論文相當；本專案只用單一畫面，�
 
 ## 系統架構
 
-```mermaid
-flowchart LR
-    subgraph DEV["① 開發階段（離線，只做一次）"]
-        D1["EchoNet-LVH<br/>12,000 支影片"] --> D2["擷取標註畫面<br/>10,381 張・256×256"]
-        D2 --> D3["Colab 訓練<br/>U-Net + ResNet34"]
-        D3 --> D4["best.pt"]
-    end
-    subgraph USE["② 使用階段（每次分析）"]
-        A["手機 App<br/>Expo"] -- 圖片 --> B["FastAPI 後端<br/>影像 AI 量測<br/>數字檢查"]
-        B -- 量測結果 --> A
-        B -- 只送數字 JSON --> G["Gemini API<br/>寫報告・回答追問"]
-        G -- 報告 --> B
-    end
-    D4 -. 載入模型 .-> B
+系統分成兩個階段：
+
+```text
+① 開發階段（離線，只做一次）
+
+  EchoNet-LVH 影片 ──► 擷取標註畫面 ──► Colab 訓練 ──► best.pt
+  12,000 支            10,381 張         U-Net +          訓練好的模型
+                       256×256           ResNet34
+
+② 使用階段（每次分析）
+
+  手機 App ──圖片──► FastAPI 後端 ──只送數字 JSON──► Gemini API
+  (Expo)   ◄─結果──  · 影像 AI 量測  ◄────報告──────  · 寫兩種報告
+                     · 檢查報告數字                    · 回答追問
 ```
 
-App 只負責上傳與顯示；後端只把量測數字（不含圖片）送給 Gemini，報告回來後先經過程式檢查數字，才傳回 App。
+- App 只負責上傳與顯示。
+- 後端只把量測數字（不含圖片）送給 Gemini，報告回來後先經過程式檢查數字，才傳回 App。
 
 **使用流程**：首頁選圖 → 上傳分析（約 0.2 秒）→ 量測結果 → AI 報告 → 問 AI
 
@@ -116,7 +117,7 @@ App 只負責上傳與顯示；後端只把量測數字（不含圖片）送給 
 - Python 3.11 以上（開發時用 3.13）
 - Node.js 20 以上（開發時用 24）
 - [Gemini API key](https://aistudio.google.com/apikey)（免費方案即可）
-- 訓練好的模型 `checkpoints/best.pt`（約 98 MB，**沒有放在 repo**，見下方說明）
+- 訓練好的模型 `checkpoints/best.pt`（約 98 MB，**沒有放在 repo**：可依[重新訓練模型](#重新訓練模型選做)自己訓練，或向作者索取）
 
 ### 1. 下載專案
 
@@ -133,7 +134,7 @@ pip install -r requirements.txt
 cp .env.example .env        # Windows：copy .env.example .env
 ```
 
-打開 `.env` 填入 `GEMINI_API_KEY`，然後把模型放到 `checkpoints/best.pt`，再啟動：
+打開 `.env` 填入 `GEMINI_API_KEY`（見[環境變數](#環境變數)），把模型放到 `checkpoints/best.pt`，再啟動：
 
 ```bash
 uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -157,7 +158,31 @@ npx expo start
 
 連不到後端時，在 App 首頁「連線狀態 → 設定」手動輸入電腦的 IP。更多說明見 [`app/README.md`](app/README.md)、[`backend/README.md`](backend/README.md)。
 
-### 4.（選做）自己重新訓練模型
+### 4. 執行測試
+
+```bash
+cd backend
+pytest -q
+```
+
+沒有 `best.pt` 時會用隨機權重測試流程。
+
+## 環境變數
+
+寫在 `backend/.env`（**不會上傳到 GitHub，API key 請勿 commit**）。
+
+| 變數 | 預設值 | 說明 |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | （必填） | Gemini API 金鑰 |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | 主要使用的 Gemini 模型 |
+| `MODEL_PATH` | `checkpoints/best.pt` | 影像模型權重位置 |
+| `USE_TTA` | `1` | 測試時增強；實驗顯示沒有幫助，建議設 `0` |
+| `GEMINI_TIMEOUT_S` | `12` | 單次呼叫 Gemini 的時間上限（秒） |
+| `GEMINI_TOTAL_BUDGET_S` | `30` | 含換備用模型的總時間上限，超過改用模板 |
+| `WALL_THRESHOLD_CM` | `1.1` | 心壁增厚門檻（cm） |
+| `RWT_THRESHOLD` | `0.42` | 相對壁厚門檻 |
+
+## 重新訓練模型（選做）
 
 1. 從 Stanford AIMI 申請並下載 [EchoNet-LVH](https://echonet.github.io/lvh/)。
 2. 資料探勘與擷取訓練畫面：
@@ -171,18 +196,9 @@ npx expo start
 
 3. 把產生的壓縮檔上傳到 Google Drive，在 Colab 執行 [`ml/06_train_v3.ipynb`](ml/06_train_v3.ipynb)（選 `RUN = "v3d"`），下載 `best.pt` 放到 `checkpoints/`。
 
-### 執行測試
-
-```bash
-cd backend
-pytest -q
-```
-
-沒有 `best.pt` 時會用隨機權重測試流程。
-
 ## 資料夾結構
 
-```
+```text
 EchoLVH/
 ├── ml/                          # 資料與模型
 │   ├── 01_explore_measurements.py   # 資料探勘：量測線是否首尾相接
@@ -230,6 +246,7 @@ EchoLVH/
 
 ## 生成式 AI 的設計
 
+- **模型**：Google Gemini 3.5 Flash-Lite（Transformer 架構的大型語言模型），透過 API 使用，沒有重新訓練。
 - **只給數字、不給圖片**：Gemini 只收到結構化的量測結果（JSON）。
 - **Prompt 規則**：只能引用 JSON 裡的數字、不做診斷、門檻寫「本系統設定的門檻」、結尾附免責聲明；另附 few-shot 範例。
 - **防止幻覺**：程式抓出報告裡的每個數字，檢查是否都來自量測結果；不一致就重新生成，再失敗改用固定模板。
@@ -242,10 +259,18 @@ EchoLVH/
 - 模型只用單一畫面，沒有利用多個心跳的資訊。
 - 報告由生成式 AI 產生，即使有數字檢查，仍不保證文字完全正確。
 
+## 未來規劃
+
+- [ ] 支援影片輸入，取多個心跳的平均以降低誤差
+- [ ] 從超音波畫面上的深度刻度自動讀取比例尺
+- [ ] 請一般使用者替白話版報告的可讀性評分
+- [ ] 支援更多切面（例如短軸切面）
+
 ## 資料集與授權
 
 - 資料來自 [EchoNet-LVH](https://echonet.github.io/lvh/)（Stanford），**限研究與非商業用途**。本 repo 不包含任何原始資料或擷取出的影像，請自行向 Stanford AIMI 申請。
 - 模型權重由該資料集訓練，同樣僅供研究與學習用途。
+- `app/` 由 Expo 範本建立，範本本身的授權見 [`app/LICENSE`](app/LICENSE)。
 
 ## 參考資料
 
@@ -253,8 +278,9 @@ EchoLVH/
 - Ronneberger O, et al. *U-Net: Convolutional Networks for Biomedical Image Segmentation.* MICCAI 2015.
 - Kim YH, et al. *Quantification of left ventricular mass in multiple views of echocardiograms using model-agnostic meta learning in a few-shot setting.* PeerJ Computer Science, 2025.
 
-## 作者
+## 作者與致謝
 
 游苡婕（[@1571isayu](https://github.com/1571isayu)）— 國立臺北教育大學 數位科技設計學系
 
-開發過程中使用 AI 協作工具（Claude）輔助資料分析、程式撰寫與除錯。
+- 感謝 Stanford AIMI 提供 EchoNet-LVH 資料集。
+- 開發過程中使用 AI 協作工具（Claude）輔助資料分析、程式撰寫與除錯。
