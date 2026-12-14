@@ -45,6 +45,7 @@ THR = 1.1
 ap = argparse.ArgumentParser()
 ap.add_argument("--zip", default=next((str(c) for c in [PROJECT / "EchoNet-LVH.zip", PROJECT.parent / "EchoNet-LVH.zip"] if c.exists()),
                                          str(PROJECT / "EchoNet-LVH.zip")))
+ap.add_argument("--video-dir", default="", help="改從資料夾讀影片（裡面放 <ID>.avi 與 MeasurementsList.csv），不用整個 zip")
 ap.add_argument("--model", default=str(PROJECT / "checkpoints" / "best.pt"))
 ap.add_argument("--out", default=str(PROJECT / "outputs" / "video_eval"))
 ap.add_argument("--split", default="test")
@@ -53,7 +54,7 @@ ap.add_argument("--batch", type=int, default=32)
 ap.add_argument("--window", type=int, default=2, help="方法 B：標註那格前後各幾格")
 args = ap.parse_args()
 
-if not Path(args.zip).exists():
+if not args.video_dir and not Path(args.zip).exists():
     raise SystemExit(f"找不到資料集 zip：{args.zip}\n請用 --zip 指定 EchoNet-LVH.zip 的位置（03_extract_frames.py 用的同一個檔）")
 if not Path(args.model).exists():
     raise SystemExit(f"找不到模型：{args.model}\n請用 --model 指定 best.pt（後端用的同一個檔）")
@@ -64,9 +65,17 @@ assert model.loaded, "模型沒有載入成功"
 dev = model.device
 print(f"模型：{model.info}  裝置：{dev}")
 
-zf = open_zip(args.zip)
-videos = avi_index(zf)
-t = diastolic_table(load_measurements(zf))
+if args.video_dir:
+    vd = Path(args.video_dir)
+    zf = None
+    videos = {p.stem: p for p in vd.glob("*.avi")}
+    _m = pd.read_csv(vd / "MeasurementsList.csv", index_col=0)
+    _m["Frames"] = pd.to_numeric(_m["Frames"], errors="coerce")
+    t = diastolic_table(_m)
+else:
+    zf = open_zip(args.zip)
+    videos = avi_index(zf)
+    t = diastolic_table(load_measurements(zf))
 t = t[(t.gap1 <= 3) & (t.gap2 <= 3) & (t.split == args.split)]   # 與 03_extract_frames.py 相同的篩選 → 同一批 test
 if args.limit:
     t = t.iloc[:args.limit]
@@ -74,6 +83,8 @@ print(f"{args.split} 影片：{len(t)} 支")
 
 
 def read_video(zip_path):
+    if zf is None:
+        return read_file(str(zip_path))
     data = zf.read(zip_path)
     fd, tmp = tempfile.mkstemp(suffix=".avi")
     try:
@@ -89,6 +100,18 @@ def read_video(zip_path):
         cap.release()
     finally:
         os.remove(tmp)
+    return frames
+
+
+def read_file(path):
+    cap = cv2.VideoCapture(path)
+    frames = []
+    while True:
+        ok, img = cap.read()
+        if not ok:
+            break
+        frames.append(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+    cap.release()
     return frames
 
 
@@ -136,6 +159,8 @@ def find_peaks(x, min_dist, prominence):
 rows, t0 = [], time.time()
 for k, (vid, r) in enumerate(t.iterrows(), 1):
     cache = out / "curves" / f"{vid}.npz"
+    if vid not in videos and not cache.exists():
+        print(f"  缺影片 {vid}，略過"); continue
     if cache.exists():
         z = np.load(cache)
         pts, conf = z["pts"], z["conf"]
