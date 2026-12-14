@@ -43,7 +43,8 @@ NAMES = ["IVSd", "LVIDd", "LVPWd"]
 THR = 1.1
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--zip", default=str(PROJECT.parent / "EchoNet-LVH.zip"))
+ap.add_argument("--zip", default=next((str(c) for c in [PROJECT / "EchoNet-LVH.zip", PROJECT.parent / "EchoNet-LVH.zip"] if c.exists()),
+                                         str(PROJECT / "EchoNet-LVH.zip")))
 ap.add_argument("--model", default=str(PROJECT / "checkpoints" / "best.pt"))
 ap.add_argument("--out", default=str(PROJECT / "outputs" / "video_eval"))
 ap.add_argument("--split", default="test")
