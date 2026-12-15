@@ -1,11 +1,20 @@
-import { useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnalyzeResult, askAI } from '../api';
 import { HistoryItem } from '../storage';
 import { color, font, radius, space } from '../theme';
 import { Header } from '../ui';
 
 type Msg = { role: 'user' | 'ai'; text: string };
+
+// AI 偶爾會用 Markdown（**粗體**、* 條列），聊天泡泡不支援，轉成純文字
+function plain(t: string): string {
+  return t
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/^\s*[*-]\s+/gm, '• ')
+    .replace(/^#+\s*/gm, '');
+}
 
 // 依這次的結果給建議問題（與後端 /chat/suggestions 同樣的邏輯）
 function suggestionsFor(r: AnalyzeResult): string[] {
@@ -26,6 +35,22 @@ export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack
   const [busy, setBusy] = useState(false);
   const scroller = useRef<ScrollView>(null);
   const suggestions = suggestionsFor(item.result);
+  const insets = useSafeAreaInsets();
+  const [kb, setKb] = useState(0);
+
+  // 跟著鍵盤實際高度把輸入列往上推（KeyboardAvoidingView 包在 SafeAreaView 裡時，iPhone 上會算錯）
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const a = Keyboard.addListener(showEvt, (e) => {
+      setKb(e.endCoordinates.height);
+      setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const b = Keyboard.addListener(hideEvt, () => setKb(0));
+    return () => { a.remove(); b.remove(); };
+  }, []);
+  // Android 系統本身會縮小畫面（adjustResize），只有 iOS 需要手動補
+  const kbPad = Platform.OS === 'ios' ? Math.max(0, kb - insets.bottom) : 0;
 
   const send = async (q: string) => {
     const question = q.trim();
@@ -46,13 +71,13 @@ export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={{ flex: 1, paddingBottom: kbPad }}>
       <Header title="問 AI" onBack={onBack} />
       <ScrollView ref={scroller} contentContainerStyle={{ padding: space(4), gap: space(3) }}
         onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: true })}>
         {msgs.map((m, i) => (
           <View key={i} style={[s.bubble, m.role === 'user' ? s.user : s.ai]}>
-            <Text style={[font.body, m.role === 'user' && { color: '#fff' }]} selectable>{m.text}</Text>
+            <Text style={[font.body, m.role === 'user' && { color: '#fff' }]} selectable>{m.role === 'ai' ? plain(m.text) : m.text}</Text>
           </View>
         ))}
         {busy && <View style={[s.bubble, s.ai]}><ActivityIndicator color={color.primary} /></View>}
@@ -73,7 +98,7 @@ export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack
           <Text style={{ color: '#fff', fontWeight: '700' }}>送出</Text>
         </Pressable>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
