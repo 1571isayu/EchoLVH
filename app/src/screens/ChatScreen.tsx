@@ -1,29 +1,41 @@
 import { useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { askAI } from '../api';
+import { AnalyzeResult, askAI } from '../api';
 import { HistoryItem } from '../storage';
 import { color, font, radius, space } from '../theme';
 import { Header } from '../ui';
 
 type Msg = { role: 'user' | 'ai'; text: string };
-const SUGGESTIONS = ['什麼是心室中隔？', 'RWT 是什麼意思？', '這個結果需要擔心嗎？', '左心室肥厚常見的原因有哪些？'];
+
+// 依這次的結果給建議問題（與後端 /chat/suggestions 同樣的邏輯）
+function suggestionsFor(r: AnalyzeResult): string[] {
+  const out: string[] = [];
+  if (r.thick_walls?.length) out.push('心壁變厚常見的原因有哪些？', '回診時可以問醫師什麼？');
+  if (r.rwt_increased) out.push('RWT 偏高代表什麼？');
+  if (r.scale_source === 'estimated') out.push('為什麼公分數值只能參考？');
+  if (!r.lvh_suspected) out.push('這個結果算正常嗎？');
+  out.push('什麼是心室中隔？', '醫生通常會再做哪些檢查？');
+  return Array.from(new Set(out)).slice(0, 4);
+}
 
 export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack: () => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([
-    { role: 'ai', text: '你好！我可以用簡單的方式解釋這次的量測結果。想問什麼呢？' },
+    { role: 'ai', text: '你好！我看過這次的量測結果和報告了，可以幫你解釋數字的意思、常見原因，或回診時可以問醫師什麼。也可以接著追問喔。' },
   ]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const scroller = useRef<ScrollView>(null);
+  const suggestions = suggestionsFor(item.result);
 
   const send = async (q: string) => {
     const question = q.trim();
     if (!question || busy) return;
     setInput('');
+    const history = msgs.slice(1);          // 去掉開頭的招呼語，帶著之前的對話送出
     setMsgs((m) => [...m, { role: 'user', text: question }]);
     setBusy(true);
     try {
-      const r = await askAI(question, item.result);
+      const r = await askAI(question, item.result, history);
       setMsgs((m) => [...m, { role: 'ai', text: r.answer }]);
     } catch (e: any) {
       setMsgs((m) => [...m, { role: 'ai', text: `抱歉，暫時無法回答：${e.message}` }]);
@@ -46,7 +58,7 @@ export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack
         {busy && <View style={[s.bubble, s.ai]}><ActivityIndicator color={color.primary} /></View>}
         {msgs.length === 1 && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(2) }}>
-            {SUGGESTIONS.map((q) => (
+            {suggestions.map((q) => (
               <Pressable key={q} onPress={() => send(q)} style={s.chip}><Text style={s.chipText}>{q}</Text></Pressable>
             ))}
           </View>

@@ -114,9 +114,12 @@ export const makeReport = (r: AnalyzeResult) =>
     body: JSON.stringify(r),
   });
 
-export const askAI = (question: string, result: AnalyzeResult) =>
-  request<{ answer: string; source: string }>('/chat', {
+export type ChatTurn = { role: 'user' | 'ai'; text: string };
+
+// history：最近幾輪對話（後端最多取 8 則），讓 AI 可以回答追問
+export const askAI = (question: string, result: AnalyzeResult, history: ChatTurn[] = []) =>
+  request<{ answer: string; source: string; number_check?: 'pass' | 'fail' }>('/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, result }),
+    body: JSON.stringify({ question, result, history }),
   });

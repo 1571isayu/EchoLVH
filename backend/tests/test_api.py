@@ -108,3 +108,61 @@ def test_tta_unwarp_roundtrip():
             p = decode((w / w.sum())[None, None])
             back = unwarp_pts(p, dx, dy, s, H, H)[0, 0]
             assert ((back[0] - px) ** 2 + (back[1] - py) ** 2).sqrt() < 0.5
+
+
+# ---------------- 問 AI（chat v2）----------------
+from app import chat  # noqa: E402
+
+RESULT = {"measurements_cm": {"IVSd": 1.5, "LVIDd": 4.3, "LVPWd": 1.39}, "rwt": 0.65, "lvh_suspected": True,
+          "thick_walls": ["IVSd", "LVPWd"], "rwt_increased": True, "thresholds": {"wall_cm": 1.1, "rwt": 0.42},
+          "scale_source": "dataset", "low_confidence": False,
+          "report": {"plain": "心室中隔厚 1.50 公分……"}}
+
+
+class _Resp:
+    def __init__(self, text): self.text = text
+
+
+def _fake_gemini(monkeypatch, answers):
+    seen = []
+    def fake(client, types, contents, cfg):
+        seen.append((contents, cfg))
+        return _Resp(answers.pop(0)), "full", "fake-model"
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(report, "call_gemini", fake)
+    return seen
+
+
+def test_chat_no_key():
+    r = client.post("/chat", json={"question": "什麼是 RWT？", "result": RESULT})
+    assert r.json()["source"] == "none"
+
+
+def test_chat_context_history_and_numbers(monkeypatch):
+    seen = _fake_gemini(monkeypatch, ["你的心室中隔 1.50 cm，超過本系統門檻 1.1 cm；正常約 0.6–1.0 cm。"])
+    hist = [{"role": "ai", "text": "你好！"}, {"role": "user", "text": "RWT 是什麼？"},
+            {"role": "ai", "text": "RWT 是牆和腔室的比例。"}]
+    j = client.post("/chat", json={"question": "那這樣要怎麼辦？", "result": RESULT, "history": hist}).json()
+    assert j["source"] == "gemini" and j["number_check"] == "pass"
+    contents, cfg = seen[0]
+    assert [c.role for c in contents] == ["user", "model", "user"]      # 開頭的 AI 招呼被去掉
+    assert contents[-1].parts[0].text == "那這樣要怎麼辦？"
+    sys = cfg.system_instruction
+    assert "向心型增厚" in sys and "白話報告" in sys and "1.5" in sys
+
+
+def test_chat_number_check_retry_then_fallback(monkeypatch):
+    _fake_gemini(monkeypatch, ["你的中隔 1.73 cm。", "你的中隔 1.50 cm。"])
+    j = client.post("/chat", json={"question": "我的中隔多厚？", "result": RESULT}).json()
+    assert j["number_check"] == "pass" and "1.50" in j["answer"]
+    _fake_gemini(monkeypatch, ["2.22 cm", "3.33 cm"])
+    j = client.post("/chat", json={"question": "我的中隔多厚？", "result": RESULT}).json()
+    assert j["source"] == "fallback" and j["number_check"] == "fail"
+
+
+def test_chat_suggestions():
+    s = client.post("/chat/suggestions", json={"result": RESULT}).json()["suggestions"]
+    assert len(s) == 4 and s[0] == "心壁變厚常見的原因有哪些？"
+    s2 = client.post("/chat/suggestions", json={"result": {**RESULT, "thick_walls": [], "rwt_increased": False,
+                                                            "lvh_suspected": False}}).json()["suggestions"]
+    assert "這個結果算正常嗎？" in s2

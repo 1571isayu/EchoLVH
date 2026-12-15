@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 
 from . import config, measure, report
+from . import chat as chat_mod
 from .model import KeypointModel
 
 app = FastAPI(title="EchoLVH 小助手 API", version="0.1.0",
@@ -136,24 +137,16 @@ def make_report(result: dict = Body(..., description="/analyze 的回傳結果")
 
 
 @app.post("/chat")
-def chat(question: str = Body(..., embed=True), result: dict | None = Body(None, embed=True)):
-    """「問 AI」：針對這份量測結果回答使用者的追問。"""
-    if not config.GEMINI_API_KEY:
-        return {"answer": "目前沒有設定 Gemini API key，暫時無法回答問題。", "source": "none"}
-    from google import genai
-    from google.genai import types
-    sys = ("你是心臟超音波衛教助理，用繁體中文、簡單易懂地回答（150 字以內）。只能引用提供的量測數字；"
-           "不做診斷、不給用藥或治療建議；涉及個人健康決定時請對方諮詢醫師。")
-    ctx = json.dumps({k: result[k] for k in ("measurements_cm", "rwt", "lvh_suspected") if result and k in result},
-                     ensure_ascii=False)
-    try:
-        client = genai.Client(api_key=config.GEMINI_API_KEY,
-                              http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
-        resp, *_ = report.call_gemini(client, types, f"量測結果：{ctx}\n問題：{question}",
-                                  report.gemini_config(types, system_instruction=sys, temperature=0.4))
-        return {"answer": resp.text, "source": "gemini"}
-    except Exception as e:
-        return {"answer": "AI 暫時無法回應，請稍後再試。", "source": "error", "error": f"{type(e).__name__}"}
+def chat(question: str = Body(..., embed=True), result: dict | None = Body(None, embed=True),
+         history: list[dict] | None = Body(None, embed=True)):
+    """「問 AI」：帶著完整量測結果、白話報告與最近幾輪對話回答追問（回答中的數字會檢查）。"""
+    return chat_mod.answer(question, result, history)
+
+
+@app.post("/chat/suggestions")
+def chat_suggestions(result: dict | None = Body(None, embed=True)):
+    """依量測結果給 4 個建議問題。"""
+    return {"suggestions": chat_mod.suggestions(result)}
 
 
 @app.get("/gemini/test")
