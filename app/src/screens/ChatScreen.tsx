@@ -80,7 +80,12 @@ export default function ChatScreen({ item, onBack }: { item: HistoryItem; onBack
             <Text style={[font.body, m.role === 'user' && { color: '#fff' }]} selectable>{m.role === 'ai' ? plain(m.text) : m.text}</Text>
           </View>
         ))}
-        {busy && <View style={[s.bubble, s.ai]}><ActivityIndicator color={color.primary} /></View>}
+        {busy && (
+          <View style={[s.bubble, s.ai, { flexDirection: 'row', alignItems: 'center', gap: space(2) }]}>
+            <ActivityIndicator color={color.primary} />
+            <Text style={font.small}>AI 正在整理回答，約需幾秒…</Text>
+          </View>
+        )}
         {msgs.length === 1 && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space(2), marginTop: space(2) }}>
             {suggestions.map((q) => (

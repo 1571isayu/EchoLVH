@@ -166,3 +166,17 @@ def test_chat_suggestions():
     s2 = client.post("/chat/suggestions", json={"result": {**RESULT, "thick_walls": [], "rwt_increased": False,
                                                             "lvh_suspected": False}}).json()["suggestions"]
     assert "這個結果算正常嗎？" in s2
+
+
+def test_chat_thinking_level_fallback_is_remembered(monkeypatch):
+    monkeypatch.setattr(chat, "_LEVEL_OK", None)
+    seen = []
+    def fake(client, types, contents, cfg):
+        seen.append(cfg.thinking_config)
+        return _Resp("你的中隔 1.50 cm。"), ("full" if cfg.thinking_config is None else "no_thinking_cfg"), "fake"
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(report, "call_gemini", fake)
+    client.post("/chat", json={"question": "我的中隔多厚？", "result": RESULT})
+    client.post("/chat", json={"question": "我的中隔多厚？", "result": RESULT})
+    assert seen[0] is not None and seen[1] is None          # 第一次被拒後，第二題就不再送 thinking_level
+    assert chat._LEVEL_OK is False

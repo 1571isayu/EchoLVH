@@ -8,11 +8,17 @@ v2（本檔）：
   4. 數字檢查：回答裡的小數必須來自量測結果或衛教知識；不一致重寫一次，再失敗改用保守回覆
 """
 import json
+import time
 
 from . import config, report
 
 MAX_TURNS = 8          # 最多帶最近 8 則訊息（約 4 輪）
 MAX_CHARS = 800        # 每則訊息最多字數
+REPORT_CHARS = 500     # 白話報告只帶前面一段（太長會拖慢回應）
+
+# 盡量少「思考」：gemini-3.5-flash-lite 不接受 thinking_budget=0，但可能接受 thinking_level。
+# 第一次被拒（400）就記住，之後不再送，避免每題多一次失敗的請求。
+_LEVEL_OK: bool | None = None
 
 KNOWLEDGE = """【衛教知識（一般知識，可引用；不是針對使用者的診斷）】
 - 量的是胸骨旁長軸切面、舒張末期（心臟最放鬆、最大的時候）。
@@ -35,7 +41,7 @@ KNOWLEDGE_NUMBERS = {0.6, 1.0, 0.9, 1.1, 0.42, 4.2, 5.8, 3.8, 5.2, 0.32}
 
 RULES = """你是 EchoLVH 小助手的心臟超音波衛教助理，用繁體中文回答使用者對「這一份量測結果」的追問。
 規則：
-1. 先直接回答問題，再補充重點；可以條列（用「•」開頭），不要用 Markdown 符號（例如 **、*、#），全文 250 字以內，用一般人聽得懂的話，專有名詞第一次出現時加括號解釋。
+1. 先直接回答問題，再補充重點；可以條列（用「•」開頭），不要用 Markdown 符號（例如 **、*、#），全文 200 字以內，用一般人聽得懂的話，專有名詞第一次出現時加括號解釋。
 2. 提到使用者的數字時，只能照抄【量測結果】裡的數字；一般知識的數字只能用【衛教知識】裡的。不可自行計算新數字。
 3. 可以根據對話紀錄回答追問（例如「那這樣要怎麼辦」「剛剛說的原因」）。
 4. 不做診斷、不推測「你就是某種病」、不給用藥或治療建議；可以說明一般常見原因與醫師常見的後續檢查，並建議回診詢問醫師。
@@ -63,7 +69,7 @@ def build_context(result: dict) -> str:
     parts = ["【量測結果】", json.dumps(data, ensure_ascii=False)]
     plain = (result.get("report") or {}).get("plain")
     if plain:
-        parts += ["【已提供給使用者的白話報告】", plain[:1200]]
+        parts += ["【已提供給使用者的白話報告（節錄）】", plain[:REPORT_CHARS]]
     return "\n".join(parts)
 
 
@@ -101,14 +107,25 @@ def answer(question: str, result: dict | None, history: list[dict] | None) -> di
     client = genai.Client(api_key=config.GEMINI_API_KEY,
                           http_options=types.HttpOptions(timeout=config.GEMINI_TIMEOUT_S * 1000))
     contents = _contents(types, history, question)
+    global _LEVEL_OK
+    t0 = time.time()
     try:
         for attempt in range(2):
-            cfg = report.gemini_config(types, system_instruction=sys, temperature=0.4)
-            resp, _, model = report.call_gemini(client, types, contents, cfg)
+            kw = {"system_instruction": sys, "temperature": 0.4, "max_output_tokens": 600}
+            if _LEVEL_OK is not False:
+                kw["thinking_config"] = types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL)
+            cfg = report.gemini_config(types, **kw)
+            resp, mode, model = report.call_gemini(client, types, contents, cfg)
+            if "thinking_config" in kw:
+                _LEVEL_OK = (mode == "full")
             text = (resp.text or "").strip()
             bad = check_answer(text, result) if result.get("measurements_cm") else []
+            secs = round(time.time() - t0, 2)
+            print(f"[chat] {secs}s model={model} mode={mode} attempt={attempt + 1} "
+                  f"check={'pass' if not bad else 'fail'}", flush=True)
             if not bad:
-                return {"answer": text, "source": "gemini", "model": model, "number_check": "pass"}
+                return {"answer": text, "source": "gemini", "model": model, "number_check": "pass",
+                        "seconds": secs, "attempts": attempt + 1}
             contents = contents + [
                 types.Content(role="model", parts=[types.Part(text=text)]),
                 types.Content(role="user", parts=[types.Part(text=(
@@ -116,8 +133,9 @@ def answer(question: str, result: dict | None, history: list[dict] | None) -> di
                     "請重新回答剛剛的問題，數字只能照抄提供的資料。"))]),
             ]
         return {"answer": "這題我沒辦法確保數字正確，建議以報告內容為準，並直接詢問醫師。",
-                "source": "fallback", "number_check": "fail"}
+                "source": "fallback", "number_check": "fail", "seconds": round(time.time() - t0, 2)}
     except Exception as e:
+        print(f"[chat] error after {round(time.time() - t0, 2)}s: {type(e).__name__}", flush=True)
         return {"answer": "AI 暫時無法回應，請稍後再試。", "source": "error", "error": f"{type(e).__name__}"}
 
 
