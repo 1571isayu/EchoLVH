@@ -28,7 +28,8 @@
           "photosPermission": "選擇心臟超音波影像進行分析",
           "cameraPermission": "拍攝心臟超音波影像進行分析"
         }
-      ]
+      ],
+      "expo-status-bar"
     ]
   }
 }

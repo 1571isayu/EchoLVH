@@ -109,7 +109,7 @@ LVIDd 優於原論文、LVPWd 與論文相當；本專案只用單一畫面，�
 | 模型訓練 | PyTorch、segmentation-models-pytorch、Google Colab（T4 GPU） |
 | 後端 | FastAPI、Uvicorn |
 | 生成式 AI | Google Gemini API（`gemini-3.5-flash-lite`，`google-genai` SDK） |
-| 手機 App | Expo SDK 57、React Native、TypeScript、react-native-svg |
+| 手機 App | Expo SDK 58、React Native、TypeScript、react-native-svg |
 | 測試 | pytest |
 
 ## 快速開始
@@ -189,6 +189,10 @@ pytest -q
 | 量測時出現「模型尚未載入」 | 把 `best.pt` 放到 `checkpoints/`，重新啟動後端 |
 | 報告顯示「固定模板（離線）」 | `.env` 沒填 `GEMINI_API_KEY`，或 Gemini 暫時忙碌；量測功能不受影響 |
 | 修改後端程式後沒有變化 | 後端要按 `Ctrl + C` 關掉再重新啟動 |
+| 手機掃 QR code 後一直轉圈、連不上開發伺服器 | 學校／公共 Wi-Fi 常擋手機連電腦：改用 `npx expo start --tunnel`，或手機開熱點讓電腦連上 |
+| 手機 App 打得開，但顯示「連不到後端」 | tunnel 只轉送 App 本身，不轉送後端：在首頁「連線狀態 → 設定」輸入 `http://電腦IP:8000`（電腦 IP 用 `ipconfig` 查「IPv4 位址」）；仍連不到時用手機熱點，或在 Windows 防火牆開放 8000 |
+| Windows 上 Expo 出現 `EINVAL: invalid argument, readlink` | 專案放在 OneDrive 同步資料夾會出錯：把 `app/` 複製到非同步的位置（例如 `C:\EchoLVH_app`）再執行 |
+| Expo Go 顯示 SDK 版本不相容 | 本專案使用 Expo SDK 58，請把手機上的 Expo Go 更新到最新版 |
 
 ## 環境變數
 
@@ -299,13 +303,11 @@ EchoLVH/
 
 ## 未來規劃
 
-- [ ] 量測值接近門檻時提示「建議由醫師確認」
-- [ ] 讓醫師直接拖動量測點微調
-- [ ] 半自動影片模式：使用者選好畫面，模型看前後幾格取中位數（延伸實驗中唯一有進步的做法）
-- [ ] 輸入身高體重，計算左心室質量
-- [ ] 從超音波畫面上的深度刻度自動讀取比例尺
-- [ ] 請一般使用者替白話版報告的可讀性評分
-- [ ] 支援更多切面（例如短軸切面）
+| 時程 | 方向 | 內容 |
+| --- | --- | --- |
+| 短期 | 門檻提醒＋手動微調 | 量測值接近門檻時提醒「建議由醫師確認」；醫師可以拖動量測點微調，厚度與報告自動重算 |
+| 中期 | 比例尺＋左心室質量 | 自動讀取畫面上的深度刻度當比例尺；輸入身高體重計算左心室質量，做更正式的肥大判斷 |
+| 長期 | 病因提醒＋臨床驗證 | 取得有診斷標籤的資料，提醒可能的病因；與醫院合作，用真實病人影像做臨床驗證 |
 
 ## 資料集與授權
 
