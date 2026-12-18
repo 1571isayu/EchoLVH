@@ -312,7 +312,8 @@ EchoLVH/
 ## 資料集與授權
 
 - 資料來自 [EchoNet-LVH](https://echonet.github.io/lvh/)（Stanford），**限研究與非商業用途**。本 repo 不包含任何原始資料或擷取出的影像，請自行向 Stanford AIMI 申請。
-- 模型權重由該資料集訓練，同樣僅供研究與學習用途。
+- 模型權重由該資料集訓練，依研究使用協議不公開提供下載；可用 [`ml/06_train_v3.ipynb`](ml/06_train_v3.ipynb) 自行訓練。沒有模型檔時無法量測，完整執行過程請見示範影片。
+- 簡報與示範影片中出現的少量超音波圖片皆來自 EchoNet-LVH，僅作研究展示用途。
 - `app/` 由 Expo 範本建立，範本本身的授權見 [`app/LICENSE`](app/LICENSE)。
 
 ## 參考資料
